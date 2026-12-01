@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>개인 메모</title>
+<meta name="theme-color" content="#0b1120">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="개인 메모">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root{--bg:#0b1120;--bg2:#0e1730;--card:#141d33;--line:rgba(255,255,255,.08);--txt:#eef2fa;--dim:#8f9bb3;--accent:#4f8cff}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{margin:0;background:radial-gradient(1200px 500px at 50% -200px,rgba(79,140,255,.20),transparent 70%),linear-gradient(180deg,var(--bg),var(--bg2));color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",Roboto,sans-serif;font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  #bs{min-height:100%;display:grid;place-items:center;padding:24px}
+  .bs-box{width:100%;max-width:330px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 20px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  .bs-ico{font-size:30px;line-height:1;margin-bottom:10px}
+  .bs-box h1{margin:0 0 6px;font-size:18px;font-weight:800;letter-spacing:-.4px}
+  .bs-p{margin:0 0 16px;color:var(--dim);font-size:13px}
+  .bs-row{display:flex;gap:8px}
+  .bs-row input{flex:1;min-width:0;background:#0d1526;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:11px 12px;font-size:15px;letter-spacing:.18em;text-align:center}
+  .bs-row input::placeholder{letter-spacing:0;color:var(--dim)}
+  .bs-row input:focus{outline:none;border-color:var(--accent)}
+  .bs-row button{flex:none;background:var(--accent);border:0;border-radius:10px;color:#fff;font-weight:700;font-size:14px;padding:0 16px}
+  .bs-row button:disabled{opacity:.55}
+  .bs-err{margin:12px 0 0;color:#ff8a9a;font-size:12.5px}
+</style>
+</head>
+<body>
+<div id="bs">
+  <div class="bs-box">
+    <div class="bs-ico" aria-hidden="true">🔒</div>
+    <h1>개인 메모</h1>
+    <p class="bs-p">비밀코드를 넣으면 열립니다</p>
+    <div class="bs-row">
+      <input id="bsCode" type="password" inputmode="numeric" autocomplete="off" enterkeyhint="go" maxlength="12" placeholder="비밀코드" aria-label="비밀코드">
+      <button id="bsGo" type="button">열기</button>
+    </div>
+    <p class="bs-err" id="bsErr" hidden>비밀코드가 맞지 않습니다</p>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  var SRC = 'view.dat', CK = 'nr_hot_code';
+  var box = document.getElementById('bs');
+  var inp = document.getElementById('bsCode');
+  var go = document.getElementById('bsGo');
+  var err = document.getElementById('bsErr');
+  var busy = false;
+
+  function b64d(s){
+    var b = atob(s), a = new Uint8Array(b.length);
+    for(var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+  async function keyFor(code, salt){
+    var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2', salt:salt, iterations:100000, hash:'SHA-256'},
+      base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  }
+  function say(t){ if(!err) return; err.textContent = t; err.hidden = false; }
+  function boot(payload, code){
+    window.__NR_CODE__ = code;
+    var st = document.createElement('style');
+    st.textContent = payload.css || '';
+    document.head.appendChild(st);
+    if(box && box.parentNode) box.parentNode.removeChild(box);
+    document.body.className = 'gated';
+    document.body.insertAdjacentHTML('beforeend', payload.html || '');
+    var sc = document.createElement('script');
+    sc.textContent = payload.js || '';
+    document.body.appendChild(sc);
+  }
+  async function open(code, quiet){
+    code = String(code || '').trim();
+    if(!code || busy) return;
+    busy = true;
+    if(go) go.disabled = true;
+    if(err) err.hidden = true;
+    var payload = null, why = '';
+    try{
+      var res = await fetch(SRC + '?_=' + Date.now(), {cache:'no-store'});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      var j = JSON.parse(await res.text());
+      var key = await keyFor(code, b64d(j.salt));
+      var buf = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64d(j.iv)}, key, b64d(j.ct));
+      payload = JSON.parse(new TextDecoder().decode(buf));
+    }catch(e){
+      why = (e && e.name === 'OperationError') ? 'code' : 'net';
+    }
+    busy = false;
+    if(go) go.disabled = false;
+    if(!payload){
+      if(why === 'code'){
+        try{ localStorage.removeItem(CK); }catch(e){}
+        if(!quiet) say('비밀코드가 맞지 않습니다');
+      }else if(!quiet){
+        say('연결을 확인한 뒤 다시 시도해 주세요');
+      }
+      try{ if(inp) inp.focus(); }catch(e){}
+      return;
+    }
+    try{ localStorage.setItem(CK, code); localStorage.setItem('nr_gate', '1'); }catch(e){}
+    boot(payload, code);
+  }
+  if(go) go.addEventListener('click', function(){ open(inp && inp.value, false); });
+  if(inp) inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); open(inp.value, false); } });
+  var fromUrl = '';
+  try{ var m = /[?&]me=([^&#]*)/.exec(location.search || ''); if(m) fromUrl = decodeURIComponent(m[1] || '').trim(); }catch(e){}
+  var saved = '';
+  try{ saved = localStorage.getItem(CK) || ''; }catch(e){}
+  if(fromUrl) open(fromUrl, false);
+  else if(saved) open(saved, true);
+  else { try{ if(inp) inp.focus(); }catch(e){} }
+})();
+</script>
+</body>
+</html>
