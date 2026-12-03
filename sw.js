@@ -1,6 +1,6 @@
 const CACHE = 'app-v1';
 const SHELL = ['./', './index.html', './manifest.json', './view.dat', './icons/icon-192.png', './data/calendar.json', './data/radar.json'];
-const DATA_NAMES = ['news', 'calendar', 'radar', 'hotbar', 'hotbar_monthly', 'popup', 'day125', 'schedule', 'picks_results'];
+const DATA_NAMES = ['news', 'calendar', 'radar', 'hotbar', 'hotbar_monthly', 'popup', 'day125', 'schedule', 'picks_results', 'standby', 'dona_love', 'pre_radar'];
 
 function dataName(pathname){
   const m = /\/data\/([a-z0-9_]+)\.json$/.exec(pathname);
